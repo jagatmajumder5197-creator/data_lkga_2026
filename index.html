@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lookup</title>
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;padding:12px;background:#fff;color:#111;font:16px/1.5 system-ui,Roboto,sans-serif;text-align:center}
+main{max-width:640px;margin:auto}
+select{display:block;width:100%;min-height:46px;margin:0 0 10px;padding:8px;font:inherit;text-align:center;text-align-last:center;border:1px solid #888;border-radius:4px;background:#fff;color:#111}
+table{width:100%;table-layout:fixed;border-collapse:collapse}
+th,td{border:1px solid #999;padding:9px 6px;text-align:center;vertical-align:middle;overflow-wrap:anywhere}
+th{background:#f0f0f0}
+#status.error{color:#a40000;font-weight:700}
+</style>
+</head>
+<body>
+<main>
+<div id="controls"></div>
+<p id="status" role="status"></p>
+<div id="output" aria-live="polite"></div>
+</main>
+<script>
+const API_URL = "https://script.google.com/macros/s/AKfycbzHOrXCtBeSz5sxZOmYXHGL0HpXUKm7Joc66g8PvV091sDhcA1mS2BDdhFcHNh0OESCQw/exec";
+
+const $ = id => document.getElementById(id);
+const clean = v => String(v ?? "").replace(/[\s\u00a0\u200b\ufeff]+/g, " ").trim();
+const esc = v => String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let headers = [], rows = [], filters = [], idCols = [];
+
+function parse(text) {
+  let body = text.trim();
+  if (body.includes("google.visualization.Query.setResponse"))
+    body = body.slice(body.indexOf("{"), body.lastIndexOf("}") + 1);
+  let d;
+  try { d = JSON.parse(body); }
+  catch { throw new Error("The API did not return JSON. Check the URL and access settings."); }
+  if (d.status === "error" || d.error) throw new Error("The data source returned an error.");
+  let h, r;
+  if (d.table) {
+    h = d.table.cols.map(c => c.label);
+    r = d.table.rows.map(x => h.map((_, i) => x.c[i]?.f ?? x.c[i]?.v ?? ""));
+    if (!h.some(clean)) h = r.shift() || [];
+  } else {
+    let list = Array.isArray(d) ? d : d.data || d.values || d.rows || d.records;
+    if (!Array.isArray(list)) throw new Error("Unsupported data format.");
+    h = d.headers;
+    if (Array.isArray(list[0])) {
+      if (!h) { h = list[0]; list = list.slice(1); }
+    } else if (!h) {
+      h = Object.keys(list[0] || {});
+      if (h.some(k => /^\d+$/.test(k))) throw new Error("Numeric headers require array-format JSON.");
+    }
+    r = list.map(o => Array.isArray(o) ? o : h.map(k => o[k]));
+  }
+  return { h: h.map(clean), r: r.map(x => h.map((_, i) => clean(x[i]))).filter(x => x.some(Boolean)) };
+}
+
+// Rows that match every chosen filter, optionally ignoring filters from position n onward
+const matching = (n = filters.length) => rows.filter(r =>
+  filters.slice(0, n).every((col, k) => r[col] === $("f" + k).dataset.value));
+
+function fill(select, label, options) {
+  select.innerHTML = `<option value="">Select ${esc(label)}</option>` +
+    options.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
+  select.disabled = !options.length;
+}
+
+function update(from) {
+  $("output").innerHTML = "";
+  let ready = true;
+  filters.forEach((col, k) => {
+    const s = $("f" + k);
+    if (k >= from) {
+      const values = ready ? [...new Set(matching(k).map(r => r[col]).filter(Boolean))] : [];
+      fill(s, headers[col], values.map(v => [v, v]));
+      if (values.length === 1) s.value = values[0];
+      s.dataset.value = s.value;
+    }
+    if (!s.value) ready = false;
+  });
+  const seen = {};
+  const options = !ready ? [] : matching().map(r => {
+    let t = idCols.map(i => r[i]).filter(Boolean).join(" - ") || "Record";
+    seen[t] = (seen[t] || 0) + 1;
+    if (seen[t] > 1) t += ` (${seen[t]})`;
+    return [rows.indexOf(r), t];
+  });
+  fill($("record"), idCols.map(i => headers[i]).join(" / "), options);
+}
+
+function show() {
+  const r = rows[$("record").value];
+  const cols = headers.map((_, i) => i).slice(1).filter(i => headers[i] || rows.some(x => x[i]));
+  $("output").innerHTML = $("record").value === "" || !r ? "" : "<table><tbody>" +
+    cols.map(i => `<tr><th scope="row">${esc(headers[i])}</th><td>${esc(r[i] || "-")}</td></tr>`).join("") +
+    "</tbody></table>";
+}
+
+function status(message, error) {
+  $("status").textContent = message;
+  $("status").className = error ? "error" : "";
+}
+
+function build() {
+  const visible = headers.map((_, i) => i).slice(1);
+  filters = [/^class\b/i, /^sec(tion)?\b/i, /^subject\b/i]
+    .map(p => visible.find(i => p.test(headers[i]))).filter(i => i !== undefined);
+  const roll = visible.find(i => /\broll\b/i.test(headers[i]));
+  const name = visible.find(i => /name/i.test(headers[i]) && !/father|mother|guardian|parent|school|class|subject/i.test(headers[i]));
+  idCols = [roll, name].filter(i => i !== undefined);
+  if (!idCols.length) idCols = visible.filter(i => !filters.includes(i)).slice(0, 1);
+
+  $("controls").innerHTML = filters.map((col, k) => `<select id="f${k}" aria-label="${esc(headers[col])}"></select>`).join("") +
+    '<select id="record" aria-label="Record"></select>';
+  filters.forEach((_, k) => $("f" + k).onchange = e => {
+    e.target.dataset.value = e.target.value;
+    update(k + 1);
+  });
+  $("record").onchange = show;
+  update(0);
+}
+
+async function load() {
+  if (!/^https?:\/\//i.test(API_URL)) return status("Data source is not configured.", true);
+  status("Loading...");
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 20000);
+  try {
+    const res = await fetch(API_URL, { signal: ctrl.signal, cache: "no-store" });
+    if (!res.ok) throw new Error("Server responded with status " + res.status + ".");
+    ({ h: headers, r: rows } = parse(await res.text()));
+    if (headers.length < 2 || !rows.length) return status("No records found.");
+    status("");
+    build();
+  } catch (e) {
+    status("Could not load data. " + (e.name === "AbortError" ? "The request timed out." :
+      e instanceof TypeError ? "Check the connection and API access settings." : e.message), true);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+load();
+</script>
+</body>
+</html>
