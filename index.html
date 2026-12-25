@@ -5,42 +5,41 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LKG (A) Marks Entry</title>
 <style>
-:root{color-scheme:light}
 *{box-sizing:border-box}
-body{margin:0;padding:12px;background:#f4f6f8;color:#111;font:15px/1.4 system-ui,Roboto,sans-serif}
-main{max-width:860px;margin:auto;background:#fff;padding:16px;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
-.top-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
-h2{margin:0;font-size:18px}
-.badge{background:#e6f4ea;color:#137333;font-weight:700;padding:4px 10px;border-radius:999px;font-size:13px}
-label{display:block;font-weight:600;margin:6px 0 4px;font-size:13px;color:#444}
-select{display:block;width:100%;min-height:44px;margin-bottom:10px;padding:8px;font:inherit;border:1px solid #888;border-radius:6px;background:#fff;color:#111}
-.table-wrap{overflow-x:auto}
-table{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}
-th,td{border:1px solid #cbd5e1;padding:7px 5px;text-align:center;vertical-align:middle}
-th{background:#eef2f6;font-weight:700;font-size:12px}
-td.name-col{text-align:left;font-weight:600}
-input[type="number"]{width:66px;min-height:36px;padding:4px;font:inherit;font-weight:700;text-align:center;border:1px solid #64748b;border-radius:5px}
-.readonly-col{background:#f8fafc;font-weight:700;color:#0f5132}
-button{display:block;width:100%;min-height:48px;margin-top:14px;background:#198754;color:#fff;border:none;border-radius:8px;font:inherit;font-weight:700;font-size:16px;cursor:pointer}
+body{margin:0;padding:12px;background:#f4f6f8;color:#111;font:15px/1.4 system-ui,-apple-system,Roboto,sans-serif}
+main{max-width:900px;margin:auto;background:#fff;padding:16px;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+h2{margin:0;font-size:19px}
+.badge{background:#e6f4ea;color:#137333;padding:5px 12px;border-radius:999px;font-weight:700;font-size:13px}
+label{display:block;font-weight:700;font-size:13px;color:#334155;margin-bottom:4px}
+select{width:100%;min-height:44px;padding:8px 10px;font:inherit;border:1px solid #94a3b8;border-radius:6px;background:#fff;color:#0f172a}
+.wrap{overflow-x:auto;margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{border:1px solid #cbd5e1;padding:7px 6px;text-align:center;vertical-align:middle}
+th{background:#eef2f6;font-size:12px;font-weight:700;color:#0f172a}
+td.name{text-align:left;font-weight:600}
+td.ro{background:#f8fafc;font-weight:700;color:#0f5132}
+input[type="number"]{width:68px;min-height:36px;padding:4px;text-align:center;font:inherit;font-weight:700;border:1px solid #64748b;border-radius:5px}
+button{width:100%;min-height:48px;margin-top:14px;background:#198754;color:#fff;border:0;border-radius:8px;font:700 16px system-ui;cursor:pointer}
 button:disabled{background:#94a3b8;cursor:not-allowed}
-#status{text-align:center;margin:10px 0;font-weight:600}
-#status.error{color:#b91c1c}
-#status.ok{color:#15803d}
+#status{text-align:center;font-weight:700;margin:10px 0}
+.err{color:#b91c1c}
+.ok{color:#15803d}
 </style>
 </head>
 <body>
 <main>
-  <div class="top-bar">
+  <div class="top">
     <h2>LKG (A) Marks Entry</h2>
-    <span id="activeClassBadge" class="badge">Class: LKG_A</span>
+    <span id="clsBadge" class="badge">Class: LKG_A</span>
   </div>
 
-  <label for="groupSelect">Subject</label>
-  <select id="groupSelect" disabled><option value="">Loading subjects...</option></select>
+  <label for="groupSelect">Select Subject / Row 1 Columns</label>
+  <select id="groupSelect" disabled><option value="">Loading...</option></select>
 
   <p id="status" role="status">Loading student list...</p>
-  <div id="tableWrap" class="table-wrap"></div>
-  <button id="submitBtn" style="display:none">Submit Marks</button>
+  <div id="wrap" class="wrap"></div>
+  <button id="saveBtn" style="display:none">Submit Marks</button>
 </main>
 
 <script>
@@ -48,55 +47,29 @@ const API_URL = "https://script.google.com/macros/s/AKfycbwxsWaXtcHLzNKYmLySYZAk
 
 const $ = id => document.getElementById(id);
 const clean = v => String(v ?? "").trim();
-const esc = v => String(v).replace(/[&<>"']/g, c => ({"&":"&","<":"<",">":">",'"':""","'":"'"}[c]));
+const esc = v => String(v).replace(/[&<>"']/g, c => ({
+  "&":"&","<":"<",">":">",'"':""","'":"'"
+}[c]));
 
 let headers = [];
-let allRows = [];
+let rows = [];
 let groups = {};
-let baseIdx = { cls: 1, roll: 2, name: 3 };
+let idxRoll = 2;
+let idxName = 3;
 
-function setStatus(msg, type = "") {
+function setStatus(msg, cls = "") {
   $("status").textContent = msg;
-  $("status").className = type;
-}
-
-function findCol(names, fallback = -1) {
-  const upper = headers.map(h => clean(h).toUpperCase());
-  for (const n of names) {
-    const i = upper.indexOf(n.toUpperCase());
-    if (i >= 0) return i;
-  }
-  return fallback;
-}
-
-function buildGroupsFromRow1(hdrs) {
-  groups = {};
-  const prefixes = ["BENGALI", "ENGLISH", "MATH", "HINDI", "COMPUTER", "RHYM", "GK", "SCIENCE", "DRAW"];
-  let currentGroup = null;
-
-  hdrs.forEach((h, idx) => {
-    const up = clean(h).toUpperCase();
-    if (!up || idx < 4) return;
-
-    const matched = prefixes.find(p => up.includes(p));
-    if (matched) {
-      currentGroup = matched;
-      if (!groups[currentGroup]) groups[currentGroup] = [];
-      groups[currentGroup].push(idx);
-    } else if (currentGroup && (up.includes("TOTAL") || up.startsWith("TT") || up.includes("GRADE") || up.startsWith("GD") || up.startsWith("PC"))) {
-      groups[currentGroup].push(idx);
-    } else {
-      groups[up] = [idx];
-      currentGroup = null;
-    }
-  });
+  $("status").className = cls;
 }
 
 function normalizeRows(data) {
   if (Array.isArray(data.rows) && data.rows.length) {
-    return data.rows.map((r, i) => {
-      if (Array.isArray(r)) return { rowIndex: i + 2, values: r };
-      return { rowIndex: Number(r.rowIndex) || (i + 2), values: Array.isArray(r.values) ? r.values : [] };
+    return data.rows.map((item, i) => {
+      if (Array.isArray(item)) return { rowIndex: i + 2, values: item };
+      return {
+        rowIndex: Number(item.rowIndex) || (i + 2),
+        values: Array.isArray(item.values) ? item.values : []
+      };
     });
   }
   if (Array.isArray(data.students) && data.students.length) {
@@ -108,81 +81,104 @@ function normalizeRows(data) {
   return [];
 }
 
-async function loadData() {
+function groupHeaders(hdrs) {
+  groups = {};
+  const knownSubjects = ["BENGALI","ENGLISH","MATH","HINDI","COMPUTER","RHYM","GK","SCIENCE","DRAW"];
+  let current = null;
+
+  hdrs.forEach((h, i) => {
+    const up = clean(h).toUpperCase();
+    if (!up || i < 4) return;
+
+    const matched = knownSubjects.find(s => up.includes(s));
+    if (matched) {
+      current = matched;
+      (groups[current] ||= []).push(i);
+    } else if (current && /^(TOTAL|TT|GRADE|GD|PC|FM|WM|OL)/.test(up)) {
+      groups[current].push(i);
+    } else {
+      groups[up] = [i];
+      current = null;
+    }
+  });
+}
+
+function isReadOnlyCol(colIndex) {
+  const up = clean(headers[colIndex]).toUpperCase();
+  return /^(TOTAL|TT|GRADE|GD|PC|FM)/.test(up);
+}
+
+async function init() {
   try {
     const res = await fetch(API_URL, { method: "GET", redirect: "follow", cache: "no-store" });
     const raw = await res.text();
+
     let data;
     try { data = JSON.parse(raw); }
-    catch { throw new Error("JSON আসেনি: " + raw.slice(0, 120)); }
+    catch { throw new Error("JSON আসেনি: " + raw.slice(0, 140)); }
 
     if (data.status === "error" || data.error) {
       throw new Error(data.error || data.message || "Apps Script error");
     }
 
-    headers = Array.isArray(data.headers) ? data.headers.map(h => clean(h)) : [];
-    allRows = normalizeRows(data);
-    if (!headers.length || !allRows.length) {
+    headers = Array.isArray(data.headers) ? data.headers.map(clean) : [];
+    rows = normalizeRows(data);
+
+    if (!headers.length || !rows.length) {
       throw new Error("Sheet-এ Row 1 বা ছাত্রদের ডেটা পাওয়া যায়নি।");
     }
 
-    baseIdx.cls  = findCol(["CLASS"], 1);
-    baseIdx.roll = findCol(["ROLL"], 2);
-    baseIdx.name = findCol(["NAME", "STUDENTS_NAME"], 3);
+    const clsIdx = Math.max(0, headers.findIndex(h => /^class$/i.test(h)));
+    idxRoll = Math.max(0, headers.findIndex(h => /^roll$/i.test(h)));
+    idxName = Math.max(0, headers.findIndex(h => /name/i.test(h) && !/father|mother/i.test(h)));
 
-    const firstCls = clean(allRows[0].values[baseIdx.cls]) || "LKG_A";
-    $("activeClassBadge").textContent = "Class: " + firstCls;
+    const clsVal = clean(rows[0].values[clsIdx]) || "LKG_A";
+    $("clsBadge").textContent = "Class: " + clsVal;
 
-    buildGroupsFromRow1(headers);
+    groupHeaders(headers);
     const keys = Object.keys(groups);
+    if (!keys.length) throw new Error("Row 1-এ কোনো বিষয়/কলাম গ্রুপ পাওয়া যায়নি।");
 
-    $("groupSelect").innerHTML = `<option value="">-- Select Subject --</option>` +
-      keys.map(k => `<option value="${esc(k)}">${esc(k)} (${esc(groups[k].map(i => headers[i]).join(", "))})</option>`).join("");
+    $("groupSelect").innerHTML = keys.map(k => {
+      const cols = groups[k].map(i => headers[i]).join(", ");
+      return `<option value="${esc(k)}">${esc(k)} (${esc(cols)})</option>`;
+    }).join("");
     $("groupSelect").disabled = false;
 
-    const initialKey = keys.includes("BENGALI") ? "BENGALI" : keys[0];
-    if (initialKey) {
-      $("groupSelect").value = initialKey;
-      renderTable(initialKey);
-    } else {
-      setStatus("ড্রপডাউন থেকে বিষয় বেছে নিন।");
-    }
+    const firstKey = keys.includes("BENGALI") ? "BENGALI" : keys[0];
+    $("groupSelect").value = firstKey;
+    draw(firstKey);
   } catch (err) {
-    setStatus("Load failed: " + err.message, "error");
+    setStatus("Load failed: " + err.message, "err");
   }
 }
 
-function renderTable(groupKey) {
-  const colIndices = groups[groupKey] || [];
-  if (!colIndices.length) {
-    $("tableWrap").innerHTML = "";
-    $("submitBtn").style.display = "none";
+function draw(key) {
+  const cols = groups[key] || [];
+  if (!cols.length) {
+    $("wrap").innerHTML = "";
+    $("saveBtn").style.display = "none";
     return;
   }
 
-  const editableCols = colIndices.filter(i => {
-    const up = clean(headers[i]).toUpperCase();
-    return !up.includes("TOTAL") && !up.startsWith("TT") && !up.includes("GRADE") && !up.startsWith("GD") && !up.startsWith("PC");
-  });
-
   let html = `<table><thead><tr>
-    <th>${esc(headers[baseIdx.roll] || "ROLL")}</th>
-    <th>${esc(headers[baseIdx.name] || "NAME")}</th>` +
-    colIndices.map(i => `<th>${esc(headers[i])}</th>`).join("") +
+    <th>${esc(headers[idxRoll] || "ROLL")}</th>
+    <th>${esc(headers[idxName] || "NAME")}</th>` +
+    cols.map(i => `<th>${esc(headers[i])}</th>`).join("") +
     `</tr></thead><tbody>`;
 
-  allRows.forEach(r => {
+  rows.forEach(r => {
     const v = r.values;
-    html += `<tr data-row="${r.rowIndex}">
-      <td>${esc(v[baseIdx.roll])}</td>
-      <td class="name-col">${esc(v[baseIdx.name])}</td>`;
+    html += `<tr data-r="${r.rowIndex}">
+      <td>${esc(v[idxRoll])}</td>
+      <td class="name">${esc(v[idxName])}</td>`;
 
-    colIndices.forEach(colIdx => {
-      const val = clean(v[colIdx]);
-      if (editableCols.includes(colIdx)) {
-        html += `<td><input type="number" class="mark-in" data-col="${colIdx + 1}" min="0" max="100" value="${esc(val)}"></td>`;
+    cols.forEach(i => {
+      const val = clean(v[i]);
+      if (isReadOnlyCol(i)) {
+        html += `<td class="ro">${esc(val || "-")}</td>`;
       } else {
-        html += `<td class="readonly-col">${esc(val || "-")}</td>`;
+        html += `<td><input type="number" min="0" max="100" data-c="${i + 1}" value="${esc(val)}"></td>`;
       }
     });
 
@@ -190,39 +186,31 @@ function renderTable(groupKey) {
   });
 
   html += `</tbody></table>`;
-  $("tableWrap").innerHTML = html;
-  $("submitBtn").style.display = "block";
-  setStatus(`${groupKey} → ${colIndices.map(i => headers[i]).join(" | ")}`);
+  $("wrap").innerHTML = html;
+  $("saveBtn").style.display = "block";
+  setStatus(`${key} — ${cols.map(i => headers[i]).join(" | ")} (${rows.length} students)`);
 }
 
-$("groupSelect").addEventListener("change", e => {
-  if (!e.target.value) {
-    $("tableWrap").innerHTML = "";
-    $("submitBtn").style.display = "none";
-    return;
-  }
-  renderTable(e.target.value);
-});
+$("groupSelect").addEventListener("change", e => draw(e.target.value));
 
-$("submitBtn").addEventListener("click", async () => {
-  const trs = [...$("tableWrap").querySelectorAll("tr[data-row]")];
-  if (!trs.length) return;
-
+$("saveBtn").addEventListener("click", async () => {
   const updates = [];
-  trs.forEach(tr => {
-    const rowIndex = Number(tr.dataset.row);
-    tr.querySelectorAll("input.mark-in").forEach(inp => {
+  $("wrap").querySelectorAll("tr[data-r]").forEach(tr => {
+    const rowIndex = Number(tr.dataset.r);
+    tr.querySelectorAll("input[data-c]").forEach(inp => {
       updates.push({
         rowIndex,
-        col: Number(inp.dataset.col),
+        col: Number(inp.dataset.c),
         value: inp.value.trim()
       });
     });
   });
 
-  $("submitBtn").disabled = true;
-  $("submitBtn").textContent = "Saving...";
-  setStatus("Saving marks...");
+  if (!updates.length) return;
+
+  $("saveBtn").disabled = true;
+  $("saveBtn").textContent = "Saving...";
+  setStatus("Saving marks to Google Sheet...");
 
   try {
     const res = await fetch(API_URL, {
@@ -232,28 +220,30 @@ $("submitBtn").addEventListener("click", async () => {
       redirect: "follow"
     });
     const raw = await res.text();
+
     let result;
     try { result = JSON.parse(raw); }
-    catch { throw new Error("Save response JSON নয়: " + raw.slice(0, 120)); }
+    catch { throw new Error("Save response JSON নয়: " + raw.slice(0, 140)); }
 
-    if (result.status === "success") {
-      setStatus(`Saved ${result.count} cells to Google Sheet!`, "ok");
-      updates.forEach(u => {
-        const target = allRows.find(r => r.rowIndex === u.rowIndex);
-        if (target) target.values[u.col - 1] = u.value;
-      });
-    } else {
-      throw new Error(result.error || result.message || "Save failed.");
+    if (result.status !== "success") {
+      throw new Error(result.error || result.message || "Save failed");
     }
+
+    updates.forEach(u => {
+      const target = rows.find(r => r.rowIndex === u.rowIndex);
+      if (target) target.values[u.col - 1] = u.value;
+    });
+
+    setStatus(`Saved ${result.count} cells successfully!`, "ok");
   } catch (err) {
-    setStatus("Save failed: " + err.message, "error");
+    setStatus("Save failed: " + err.message, "err");
   } finally {
-    $("submitBtn").disabled = false;
-    $("submitBtn").textContent = "Submit Marks";
+    $("saveBtn").disabled = false;
+    $("saveBtn").textContent = "Submit Marks";
   }
 });
 
-loadData();
+init();
 </script>
 </body>
 </html>
