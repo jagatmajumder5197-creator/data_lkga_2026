@@ -8,19 +8,19 @@
 :root{color-scheme:light}
 *{box-sizing:border-box}
 body{margin:0;padding:12px;background:#f4f6f8;color:#111;font:15px/1.4 system-ui,Roboto,sans-serif}
-main{max-width:760px;margin:auto;background:#fff;padding:16px;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+main{max-width:860px;margin:auto;background:#fff;padding:16px;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
 .top-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 h2{margin:0;font-size:18px}
 .badge{background:#e6f4ea;color:#137333;font-weight:700;padding:4px 10px;border-radius:999px;font-size:13px}
 label{display:block;font-weight:600;margin:6px 0 4px;font-size:13px;color:#444}
-select{display:block;width:100%;min-height:44px;padding:8px;font:inherit;border:1px solid #bbb;border-radius:6px;background:#fff;color:#111}
+select{display:block;width:100%;min-height:44px;margin-bottom:10px;padding:8px;font:inherit;border:1px solid #888;border-radius:6px;background:#fff;color:#111}
 .table-wrap{overflow-x:auto}
-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:14px;min-width:520px}
-th,td{border:1px solid #d0d7de;padding:7px 5px;text-align:center;vertical-align:middle}
-th{background:#f0f3f6;font-weight:700;font-size:12px}
+table{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}
+th,td{border:1px solid #cbd5e1;padding:7px 5px;text-align:center;vertical-align:middle}
+th{background:#eef2f6;font-weight:700;font-size:12px}
 td.name-col{text-align:left;font-weight:600}
-input[type="number"]{width:62px;min-height:36px;padding:4px;font:inherit;font-weight:700;text-align:center;border:1px solid #888;border-radius:5px}
-.total-cell{font-weight:700;color:#0f5132}
+input[type="number"]{width:66px;min-height:36px;padding:4px;font:inherit;font-weight:700;text-align:center;border:1px solid #64748b;border-radius:5px}
+.readonly-col{background:#f8fafc;font-weight:700;color:#0f5132}
 button{display:block;width:100%;min-height:48px;margin-top:14px;background:#198754;color:#fff;border:none;border-radius:8px;font:inherit;font-weight:700;font-size:16px;cursor:pointer}
 button:disabled{background:#94a3b8;cursor:not-allowed}
 #status{text-align:center;margin:10px 0;font-weight:600}
@@ -35,15 +35,8 @@ button:disabled{background:#94a3b8;cursor:not-allowed}
     <span id="activeClassBadge" class="badge">Class: LKG_A</span>
   </div>
 
-  <label for="subjectSelect">Subject</label>
-  <select id="subjectSelect">
-    <option value="BENGALI">Bengali</option>
-    <option value="ENGLISH">English</option>
-    <option value="MATH">Math</option>
-    <option value="HINDI">Hindi</option>
-    <option value="COMPUTER">Computer</option>
-    <option value="RHYMES">Rhymes</option>
-  </select>
+  <label for="groupSelect">Subject</label>
+  <select id="groupSelect" disabled><option value="">Loading subjects...</option></select>
 
   <p id="status" role="status">Loading student list...</p>
   <div id="tableWrap" class="table-wrap"></div>
@@ -51,25 +44,15 @@ button:disabled{background:#94a3b8;cursor:not-allowed}
 </main>
 
 <script>
-const API_URL = "https://script.google.com/macros/s/AKfycbzHOrXCtBeSz5sxZOmYXHGL0HpXUKm7Joc66g8PvV091sDhcA1mS2BDdhFcHNh0OESCQw/exec";
-
-const SUBJECTS = {
-  BENGALI:  { label: "Bengali",  w: ["BENGALIW", "WTB"],  o: ["BENGALIO", "OLB"] },
-  ENGLISH:  { label: "English",  w: ["ENGLISHW", "WTF"],  o: ["ENGLISHO", "OLE"] },
-  MATH:     { label: "Math",     w: ["MATHW"],            o: ["MATHO"] },
-  HINDI:    { label: "Hindi",    w: ["HINDIW"],           o: ["HINDIO"] },
-  COMPUTER: { label: "Computer", w: ["COMPUTERW"],        o: ["COMPUTERO"] },
-  RHYMES:   { label: "Rhymes",   w: ["RHYMBNG"],          o: ["RHYMENG"] }
-};
+const API_URL = "https://script.google.com/macros/s/AKfycbwxsWaXtcHLzNKYmLySYZAkpHBGGebLupydsy9TPrAnrvtFCNeNXyoT9gLXknQWgLUCgw/exec";
 
 const $ = id => document.getElementById(id);
-const normCls = v => String(v ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const clean = v => String(v ?? "").trim();
 const esc = v => String(v).replace(/[&<>"']/g, c => ({"&":"&","<":"<",">":">",'"':""","'":"'"}[c]));
 
 let headers = [];
 let allRows = [];
-let activeClassRaw = "LKG_A";
+let groups = {};
 let baseIdx = { cls: 1, roll: 2, name: 3 };
 
 function setStatus(msg, type = "") {
@@ -80,24 +63,49 @@ function setStatus(msg, type = "") {
 function findCol(names, fallback = -1) {
   const upper = headers.map(h => clean(h).toUpperCase());
   for (const n of names) {
-    const idx = upper.indexOf(n.toUpperCase());
-    if (idx >= 0) return idx;
+    const i = upper.indexOf(n.toUpperCase());
+    if (i >= 0) return i;
   }
   return fallback;
 }
 
-function getSubjectCols(subKey) {
-  const sub = SUBJECTS[subKey] || SUBJECTS.BENGALI;
-  const wCol = findCol(sub.w, -1);
-  const oCol = findCol(sub.o, -1);
-  let tCol = -1;
-  if (wCol >= 0) {
-    const upper = headers.map(h => clean(h).toUpperCase());
-    for (let i = wCol + 1; i < Math.min(upper.length, wCol + 4); i++) {
-      if (upper[i].includes("TOTAL") || upper[i].startsWith("TT")) { tCol = i; break; }
+function buildGroupsFromRow1(hdrs) {
+  groups = {};
+  const prefixes = ["BENGALI", "ENGLISH", "MATH", "HINDI", "COMPUTER", "RHYM", "GK", "SCIENCE", "DRAW"];
+  let currentGroup = null;
+
+  hdrs.forEach((h, idx) => {
+    const up = clean(h).toUpperCase();
+    if (!up || idx < 4) return;
+
+    const matched = prefixes.find(p => up.includes(p));
+    if (matched) {
+      currentGroup = matched;
+      if (!groups[currentGroup]) groups[currentGroup] = [];
+      groups[currentGroup].push(idx);
+    } else if (currentGroup && (up.includes("TOTAL") || up.startsWith("TT") || up.includes("GRADE") || up.startsWith("GD") || up.startsWith("PC"))) {
+      groups[currentGroup].push(idx);
+    } else {
+      groups[up] = [idx];
+      currentGroup = null;
     }
+  });
+}
+
+function normalizeRows(data) {
+  if (Array.isArray(data.rows) && data.rows.length) {
+    return data.rows.map((r, i) => {
+      if (Array.isArray(r)) return { rowIndex: i + 2, values: r };
+      return { rowIndex: Number(r.rowIndex) || (i + 2), values: Array.isArray(r.values) ? r.values : [] };
+    });
   }
-  return { sub, wCol, oCol, tCol };
+  if (Array.isArray(data.students) && data.students.length) {
+    return data.students.map((s, i) => ({
+      rowIndex: Number(s._rowIndex) || (i + 2),
+      values: headers.map(h => s[h] ?? "")
+    }));
+  }
+  return [];
 }
 
 async function loadData() {
@@ -108,97 +116,109 @@ async function loadData() {
     try { data = JSON.parse(raw); }
     catch { throw new Error("JSON আসেনি: " + raw.slice(0, 120)); }
 
-    headers = Array.isArray(data.headers) ? data.headers : [];
-    allRows = Array.isArray(data.rows) ? data.rows : [];
-    if (!headers.length || !allRows.length) throw new Error("Sheet-এ ডেটা পাওয়া যায়নি।");
+    if (data.status === "error" || data.error) {
+      throw new Error(data.error || data.message || "Apps Script error");
+    }
+
+    headers = Array.isArray(data.headers) ? data.headers.map(h => clean(h)) : [];
+    allRows = normalizeRows(data);
+    if (!headers.length || !allRows.length) {
+      throw new Error("Sheet-এ Row 1 বা ছাত্রদের ডেটা পাওয়া যায়নি।");
+    }
 
     baseIdx.cls  = findCol(["CLASS"], 1);
     baseIdx.roll = findCol(["ROLL"], 2);
     baseIdx.name = findCol(["NAME", "STUDENTS_NAME"], 3);
 
-    const lkgRows = allRows.filter(r => normCls(r.values[baseIdx.cls]) === "LKGA");
-    if (lkgRows.length) {
-      activeClassRaw = clean(lkgRows[0].values[baseIdx.cls]) || "LKG_A";
-    } else {
-      activeClassRaw = clean(allRows[0].values[baseIdx.cls]) || "LKG_A";
-    }
-    $("activeClassBadge").textContent = "Class: " + activeClassRaw;
+    const firstCls = clean(allRows[0].values[baseIdx.cls]) || "LKG_A";
+    $("activeClassBadge").textContent = "Class: " + firstCls;
 
-    renderTable();
+    buildGroupsFromRow1(headers);
+    const keys = Object.keys(groups);
+
+    $("groupSelect").innerHTML = `<option value="">-- Select Subject --</option>` +
+      keys.map(k => `<option value="${esc(k)}">${esc(k)} (${esc(groups[k].map(i => headers[i]).join(", "))})</option>`).join("");
+    $("groupSelect").disabled = false;
+
+    const initialKey = keys.includes("BENGALI") ? "BENGALI" : keys[0];
+    if (initialKey) {
+      $("groupSelect").value = initialKey;
+      renderTable(initialKey);
+    } else {
+      setStatus("ড্রপডাউন থেকে বিষয় বেছে নিন।");
+    }
   } catch (err) {
     setStatus("Load failed: " + err.message, "error");
   }
 }
 
-function renderTable() {
-  const subKey = $("subjectSelect").value || "BENGALI";
-  const { sub, wCol, oCol, tCol } = getSubjectCols(subKey);
-
-  const targetNorm = normCls(activeClassRaw);
-  const rows = allRows.filter(r => normCls(r.values[baseIdx.cls]) === targetNorm);
-
-  if (!rows.length) {
+function renderTable(groupKey) {
+  const colIndices = groups[groupKey] || [];
+  if (!colIndices.length) {
     $("tableWrap").innerHTML = "";
     $("submitBtn").style.display = "none";
-    setStatus("এই ক্লাসে কোনো ছাত্র নেই।", "error");
     return;
   }
 
+  const editableCols = colIndices.filter(i => {
+    const up = clean(headers[i]).toUpperCase();
+    return !up.includes("TOTAL") && !up.startsWith("TT") && !up.includes("GRADE") && !up.startsWith("GD") && !up.startsWith("PC");
+  });
+
   let html = `<table><thead><tr>
-    <th>ROLL</th><th>NAME</th><th>${esc(sub.label)} W</th><th>${esc(sub.label)} O</th><th>TOTAL</th>
-  </tr></thead><tbody>`;
+    <th>${esc(headers[baseIdx.roll] || "ROLL")}</th>
+    <th>${esc(headers[baseIdx.name] || "NAME")}</th>` +
+    colIndices.map(i => `<th>${esc(headers[i])}</th>`).join("") +
+    `</tr></thead><tbody>`;
 
-  rows.forEach(r => {
+  allRows.forEach(r => {
     const v = r.values;
-    const w = wCol >= 0 ? clean(v[wCol]) : "";
-    const o = oCol >= 0 ? clean(v[oCol]) : "";
-    const tot = (tCol >= 0 && clean(v[tCol]) !== "")
-      ? clean(v[tCol])
-      : ((w !== "" || o !== "") ? ((Number(w) || 0) + (Number(o) || 0)) : "-");
-
     html += `<tr data-row="${r.rowIndex}">
       <td>${esc(v[baseIdx.roll])}</td>
-      <td class="name-col">${esc(v[baseIdx.name])}</td>
-      <td><input type="number" class="w-in" min="0" max="100" value="${esc(w)}" ${wCol < 0 ? "disabled" : ""}></td>
-      <td><input type="number" class="o-in" min="0" max="100" value="${esc(o)}" ${oCol < 0 ? "disabled" : ""}></td>
-      <td class="total-cell">${esc(tot)}</td>
-    </tr>`;
+      <td class="name-col">${esc(v[baseIdx.name])}</td>`;
+
+    colIndices.forEach(colIdx => {
+      const val = clean(v[colIdx]);
+      if (editableCols.includes(colIdx)) {
+        html += `<td><input type="number" class="mark-in" data-col="${colIdx + 1}" min="0" max="100" value="${esc(val)}"></td>`;
+      } else {
+        html += `<td class="readonly-col">${esc(val || "-")}</td>`;
+      }
+    });
+
+    html += `</tr>`;
   });
 
   html += `</tbody></table>`;
   $("tableWrap").innerHTML = html;
   $("submitBtn").style.display = "block";
-  setStatus(`${activeClassRaw} — ${sub.label} (${rows.length} students)`);
-
-  $("tableWrap").querySelectorAll("tr[data-row]").forEach(tr => {
-    const wIn = tr.querySelector(".w-in");
-    const oIn = tr.querySelector(".o-in");
-    const totCell = tr.querySelector(".total-cell");
-    const calc = () => {
-      if (wIn.value === "" && oIn.value === "") totCell.textContent = "-";
-      else totCell.textContent = (Number(wIn.value) || 0) + (Number(oIn.value) || 0);
-    };
-    wIn.addEventListener("input", calc);
-    oIn.addEventListener("input", calc);
-  });
+  setStatus(`${groupKey} → ${colIndices.map(i => headers[i]).join(" | ")}`);
 }
 
-$("subjectSelect").addEventListener("change", renderTable);
+$("groupSelect").addEventListener("change", e => {
+  if (!e.target.value) {
+    $("tableWrap").innerHTML = "";
+    $("submitBtn").style.display = "none";
+    return;
+  }
+  renderTable(e.target.value);
+});
 
 $("submitBtn").addEventListener("click", async () => {
-  const subKey = $("subjectSelect").value || "BENGALI";
-  const { wCol, oCol, tCol } = getSubjectCols(subKey);
   const trs = [...$("tableWrap").querySelectorAll("tr[data-row]")];
   if (!trs.length) return;
 
-  const updates = trs.map(tr => ({
-    rowIndex: Number(tr.dataset.row),
-    wCol: wCol >= 0 ? wCol + 1 : null,
-    oCol: oCol >= 0 ? oCol + 1 : null,
-    tCol: tCol >= 0 ? tCol + 1 : null,
-    written: tr.querySelector(".w-in").value.trim(),
-    oral: tr.querySelector(".o-in").value.trim()
-  }));
+  const updates = [];
+  trs.forEach(tr => {
+    const rowIndex = Number(tr.dataset.row);
+    tr.querySelectorAll("input.mark-in").forEach(inp => {
+      updates.push({
+        rowIndex,
+        col: Number(inp.dataset.col),
+        value: inp.value.trim()
+      });
+    });
+  });
 
   $("submitBtn").disabled = true;
   $("submitBtn").textContent = "Saving...";
@@ -208,21 +228,22 @@ $("submitBtn").addEventListener("click", async () => {
     const res = await fetch(API_URL, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ subject: subKey, updates }),
+      body: JSON.stringify({ updates }),
       redirect: "follow"
     });
-    const result = await res.json();
+    const raw = await res.text();
+    let result;
+    try { result = JSON.parse(raw); }
+    catch { throw new Error("Save response JSON নয়: " + raw.slice(0, 120)); }
+
     if (result.status === "success") {
-      setStatus(`Saved ${result.count} records!`, "ok");
+      setStatus(`Saved ${result.count} cells to Google Sheet!`, "ok");
       updates.forEach(u => {
         const target = allRows.find(r => r.rowIndex === u.rowIndex);
-        if (target) {
-          if (wCol >= 0) target.values[wCol] = u.written;
-          if (oCol >= 0) target.values[oCol] = u.oral;
-        }
+        if (target) target.values[u.col - 1] = u.value;
       });
     } else {
-      throw new Error(result.message || "Save failed.");
+      throw new Error(result.error || result.message || "Save failed.");
     }
   } catch (err) {
     setStatus("Save failed: " + err.message, "error");
