@@ -3,20 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Marks Entry Portal</title>
+<title>LKG (A) Marks Entry</title>
 <style>
 :root{color-scheme:light}
 *{box-sizing:border-box}
 body{margin:0;padding:12px;background:#f4f6f8;color:#111;font:15px/1.4 system-ui,Roboto,sans-serif}
-main{max-width:680px;margin:auto;background:#fff;padding:16px;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+main{max-width:760px;margin:auto;background:#fff;padding:16px;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
 h2{margin:0 0 12px;font-size:18px;text-align:center}
-label{display:block;font-weight:600;margin:8px 0 4px;font-size:13px;color:#444}
-select{display:block;width:100%;min-height:44px;margin-bottom:10px;padding:8px;font:inherit;border:1px solid #bbb;border-radius:6px;background:#fff;color:#111}
-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:14px}
+.row-controls{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+@media(max-width:600px){.row-controls{grid-template-columns:1fr}}
+label{display:block;font-weight:600;margin:4px 0;font-size:13px;color:#444}
+select{display:block;width:100%;min-height:44px;padding:8px;font:inherit;border:1px solid #bbb;border-radius:6px;background:#fff;color:#111}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px;min-width:520px}
 th,td{border:1px solid #d0d7de;padding:7px 5px;text-align:center;vertical-align:middle}
 th{background:#f0f3f6;font-weight:700;font-size:12px}
 td.name-col{text-align:left;font-weight:600}
-input[type="number"]{width:58px;min-height:38px;padding:4px;font:inherit;font-weight:700;text-align:center;border:1px solid #888;border-radius:5px}
+input[type="number"]{width:62px;min-height:36px;padding:4px;font:inherit;font-weight:700;text-align:center;border:1px solid #888;border-radius:5px}
 .total-cell{font-weight:700;color:#0f5132}
 button{display:block;width:100%;min-height:48px;margin-top:14px;background:#198754;color:#fff;border:none;border-radius:8px;font:inherit;font-weight:700;font-size:16px;cursor:pointer}
 button:disabled{background:#94a3b8;cursor:not-allowed}
@@ -27,97 +30,149 @@ button:disabled{background:#94a3b8;cursor:not-allowed}
 </head>
 <body>
 <main>
-  <h2>Bengali Marks Entry Portal</h2>
-  <label for="classSelect">Class / Section</label>
-  <select id="classSelect" disabled><option value="">Loading classes...</option></select>
+  <h2>LKG (A) Marks Entry</h2>
+  <div class="row-controls">
+    <div>
+      <label for="classSelect">Class / Section</label>
+      <select id="classSelect" disabled><option value="">Loading...</option></select>
+    </div>
+    <div>
+      <label for="subjectSelect">Subject</label>
+      <select id="subjectSelect" disabled><option value="">Select Subject</option></select>
+    </div>
+  </div>
   <p id="status" role="status">Loading student list...</p>
-  <div id="tableWrap"></div>
+  <div id="tableWrap" class="table-wrap"></div>
   <button id="submitBtn" style="display:none">Submit Marks</button>
 </main>
 
 <script>
 const API_URL = "https://script.google.com/macros/s/AKfycbzHOrXCtBeSz5sxZOmYXHGL0HpXUKm7Joc66g8PvV091sDhcA1mS2BDdhFcHNh0OESCQw/exec";
 
+const SUBJECTS = [
+  { key: "BENGALI", label: "Bengali",  w: ["BENGALIW", "WTB"],  o: ["BENGALIO", "OLB"],  t: ["TOTAL", "TTB"] },
+  { key: "ENGLISH", label: "English",  w: ["ENGLISHW", "WTF"],  o: ["ENGLISHO", "OLE"],  t: ["TOTAL", "TTE"] },
+  { key: "MATH",    label: "Math",     w: ["MATHW"],            o: ["MATHO"],            t: ["TOTAL"] },
+  { key: "HINDI",   label: "Hindi",    w: ["HINDIW"],           o: ["HINDIO"],           t: ["TOTAL"] },
+  { key: "COMPUTER",label: "Computer", w: ["COMPUTERW"],        o: ["COMPUTERO"],        t: ["TOTAL"] },
+  { key: "RHYMES",  label: "Rhymes",   w: ["RHYMBNG"],          o: ["RHYMENG"],          t: ["TOTAL"] }
+];
+
 const $ = id => document.getElementById(id);
 const clean = v => String(v ?? "").trim();
 const esc = v => String(v).replace(/[&<>"']/g, c => ({"&":"&","<":"<",">":">",'"':""","'":"'"}[c]));
 
+let headers = [];
 let allRows = [];
-let colIdx = { uid: 0, cls: 1, roll: 2, name: 3, written: 4, oral: 5, total: 6 };
+let baseIdx = { cls: 1, roll: 2, name: 3 };
 
 function setStatus(msg, type = "") {
   $("status").textContent = msg;
   $("status").className = type;
 }
 
-function detectColumns(headers) {
-  const find = (re, fallback) => {
-    const i = headers.findIndex(h => re.test(clean(h).toUpperCase()));
-    return i >= 0 ? i : fallback;
-  };
-  colIdx.uid = find(/^UID$/, 0);
-  colIdx.cls = find(/^CLASS$/, 1);
-  colIdx.roll = find(/^ROLL$/, 2);
-  colIdx.name = find(/^NAME$/, 3);
-  colIdx.written = find(/BENGALIW|WRITTEN/, 4);
-  colIdx.oral = find(/BENGALIO|ORAL/, 5);
-  colIdx.total = find(/^TOTAL$/, 6);
+function findCol(names, fallback = -1) {
+  const upper = headers.map(h => clean(h).toUpperCase());
+  for (const n of names) {
+    const idx = upper.indexOf(n.toUpperCase());
+    if (idx >= 0) return idx;
+  }
+  return fallback;
+}
+
+function getSubjectCols(subKey) {
+  const sub = SUBJECTS.find(s => s.key === subKey) || SUBJECTS[0];
+  const wCol = findCol(sub.w, -1);
+  const oCol = findCol(sub.o, -1);
+  let tCol = -1;
+  if (wCol >= 0) {
+    const upper = headers.map(h => clean(h).toUpperCase());
+    for (let i = wCol + 1; i < Math.min(upper.length, wCol + 4); i++) {
+      if (upper[i].includes("TOTAL") || upper[i].startsWith("TT")) { tCol = i; break; }
+    }
+  }
+  return { sub, wCol, oCol, tCol };
 }
 
 async function loadData() {
-  setStatus("Loading student list...");
+  if (!API_URL || !API_URL.startsWith("http")) {
+    setStatus("API_URL ঠিক নেই।", "error");
+    return;
+  }
   try {
     const res = await fetch(API_URL, { method: "GET", redirect: "follow", cache: "no-store" });
     const raw = await res.text();
     let data;
     try { data = JSON.parse(raw); }
     catch { throw new Error("JSON আসেনি: " + raw.slice(0, 120)); }
-    if (data.status !== "ok" || !Array.isArray(data.rows)) {
-      throw new Error(data.message || "Invalid data format from Apps Script.");
-    }
-    detectColumns(data.headers || []);
-    allRows = data.rows;
 
-    const classes = [...new Set(allRows.map(r => clean(r.values[colIdx.cls])).filter(Boolean))];
-    $("classSelect").innerHTML = `<option value="">-- Select Class / Section --</option>` +
+    headers = Array.isArray(data.headers) ? data.headers : [];
+    allRows = Array.isArray(data.rows) ? data.rows : [];
+    if (!headers.length || !allRows.length) throw new Error("Sheet-এ ডেটা পাওয়া যায়নি।");
+
+    baseIdx.cls  = findCol(["CLASS"], 1);
+    baseIdx.roll = findCol(["ROLL"], 2);
+    baseIdx.name = findCol(["NAME", "STUDENTS_NAME"], 3);
+
+    const classes = [...new Set(allRows.map(r => clean(r.values[baseIdx.cls])).filter(Boolean))];
+    $("classSelect").innerHTML = `<option value="">-- Select Class --</option>` +
       classes.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
     $("classSelect").disabled = false;
-    setStatus(classes.length ? "Select a Class / Section." : "No classes found.");
+
+    if (classes.includes("LKG_A")) $("classSelect").value = "LKG_A";
+    else if (classes.length === 1) $("classSelect").value = classes[0];
+
+    $("subjectSelect").innerHTML = SUBJECTS.map(s => `<option value="${s.key}">${s.label}</option>`).join("");
+    $("subjectSelect").disabled = false;
+
+    renderTable();
   } catch (err) {
-    setStatus("Data load failed: " + err.message, "error");
+    setStatus("Load failed: " + err.message, "error");
   }
 }
 
-function renderTable(selectedClass) {
-  const filtered = allRows.filter(r => clean(r.values[colIdx.cls]) === selectedClass);
-  if (!filtered.length) {
+function renderTable() {
+  const cls = $("classSelect").value;
+  const subKey = $("subjectSelect").value || "BENGALI";
+  const { sub, wCol, oCol, tCol } = getSubjectCols(subKey);
+
+  if (!cls) {
     $("tableWrap").innerHTML = "";
     $("submitBtn").style.display = "none";
+    setStatus("Class / Section বেছে নিন।");
+    return;
+  }
+
+  const rows = allRows.filter(r => clean(r.values[baseIdx.cls]) === cls);
+  if (!rows.length) {
+    $("tableWrap").innerHTML = "";
+    $("submitBtn").style.display = "none";
+    setStatus("এই ক্লাসে কোনো ছাত্র নেই।", "error");
     return;
   }
 
   let html = `<table><thead><tr>
-    <th>RL</th><th>NAME</th><th>WRITTEN</th><th>ORAL</th><th>TOTAL</th>
+    <th>ROLL</th><th>NAME</th><th>${esc(sub.label)} W</th><th>${esc(sub.label)} O</th><th>TOTAL</th>
   </tr></thead><tbody>`;
 
-  filtered.forEach(r => {
+  rows.forEach(r => {
     const v = r.values;
-    const w = clean(v[colIdx.written]);
-    const o = clean(v[colIdx.oral]);
-    const tot = (w !== "" || o !== "") ? ((Number(w) || 0) + (Number(o) || 0)) : "-";
-    html += `<tr data-row="${r.rowIndex}">
-      <td>${esc(v[colIdx.roll])}</td>
-      <td class="name-col">${esc(v[colIdx.name])}</td>
-      <td><input type="number" class="w-in" min="0" max="100" value="${esc(w)}"></td>
-      <td><input type="number" class="o-in" min="0" max="100" value="${esc(o)}"></td>
-      <td class="total-cell">${tot}</td>
+    const w = wCol >= 0 ? clean(v[wCol]) : "";
+    const o = oCol >= 0 ? clean(v[oCol]) : "";
+    const tot = tCol >= 0 && clean(v[tCol]) !== "" ? clean(v[tCol]) : ((w !== "" || o !== "") ? ((Number(w) || 0) + (Number(o) || 0)) : "-");
+    html += `<tr data-row="${r.rowIndex}" data-wcol="${wCol}" data-ocol="${oCol}" data-tcol="${tCol}">
+      <td>${esc(v[baseIdx.roll])}</td>
+      <td class="name-col">${esc(v[baseIdx.name])}</td>
+      <td><input type="number" class="w-in" min="0" max="100" value="${esc(w)}" ${wCol < 0 ? "disabled" : ""}></td>
+      <td><input type="number" class="o-in" min="0" max="100" value="${esc(o)}" ${oCol < 0 ? "disabled" : ""}></td>
+      <td class="total-cell">${esc(tot)}</td>
     </tr>`;
   });
 
   html += `</tbody></table>`;
   $("tableWrap").innerHTML = html;
   $("submitBtn").style.display = "block";
-  setStatus(`Showing ${filtered.length} students (serial order maintained).`);
+  setStatus(`${cls} — ${sub.label} (${rows.length} students)`);
 
   $("tableWrap").querySelectorAll("tr[data-row]").forEach(tr => {
     const wIn = tr.querySelector(".w-in");
@@ -132,52 +187,50 @@ function renderTable(selectedClass) {
   });
 }
 
-$("classSelect").addEventListener("change", e => {
-  if (!e.target.value) {
-    $("tableWrap").innerHTML = "";
-    $("submitBtn").style.display = "none";
-    setStatus("Select a Class / Section.");
-    return;
-  }
-  renderTable(e.target.value);
-});
+$("classSelect").addEventListener("change", renderTable);
+$("subjectSelect").addEventListener("change", renderTable);
 
 $("submitBtn").addEventListener("click", async () => {
+  const subKey = $("subjectSelect").value || "BENGALI";
+  const { wCol, oCol, tCol } = getSubjectCols(subKey);
   const trs = [...$("tableWrap").querySelectorAll("tr[data-row]")];
   if (!trs.length) return;
 
   const updates = trs.map(tr => ({
     rowIndex: Number(tr.dataset.row),
+    wCol: wCol >= 0 ? wCol + 1 : null,
+    oCol: oCol >= 0 ? oCol + 1 : null,
+    tCol: tCol >= 0 ? tCol + 1 : null,
     written: tr.querySelector(".w-in").value.trim(),
     oral: tr.querySelector(".o-in").value.trim()
   }));
 
   $("submitBtn").disabled = true;
-  $("submitBtn").textContent = "Saving to Google Sheet...";
-  setStatus("Saving marks, please wait...");
+  $("submitBtn").textContent = "Saving...";
+  setStatus("Saving marks...");
 
   try {
     const res = await fetch(API_URL, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ updates }),
+      body: JSON.stringify({ subject: subKey, updates }),
       redirect: "follow"
     });
     const result = await res.json();
     if (result.status === "success") {
-      setStatus(`Saved ${result.count} records to Google Sheet!`, "ok");
+      setStatus(`Saved ${result.count} records!`, "ok");
       updates.forEach(u => {
         const target = allRows.find(r => r.rowIndex === u.rowIndex);
         if (target) {
-          target.values[colIdx.written] = u.written;
-          target.values[colIdx.oral] = u.oral;
+          if (wCol >= 0) target.values[wCol] = u.written;
+          if (oCol >= 0) target.values[oCol] = u.oral;
         }
       });
     } else {
       throw new Error(result.message || "Save failed.");
     }
   } catch (err) {
-    setStatus("Error saving marks: " + err.message, "error");
+    setStatus("Save failed: " + err.message, "error");
   } finally {
     $("submitBtn").disabled = false;
     $("submitBtn").textContent = "Submit Marks";
